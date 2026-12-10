@@ -74,9 +74,9 @@ Don't add `Co-Authored-By` or other trailers. The PR title becomes the squash co
 
 ### Releases and deploys
 - A **release** is a version tag `vX.Y.Z` on a component. CI builds images tagged with the git SHA (and the version on tags) and pushes them to GHCR.
-- **Environments:** `dev` is your local kind cluster; `staging` and `prod` are namespaces on AKS.
-- **Staging deploys itself.** Argo CD Image Updater watches GHCR and rolls every new `main` image out to staging. No workflow touches the cluster or opens PRs.
-- **A prod deploy** is a PR to `infra` that bumps image versions to a release tag. Argo CD syncs the cluster from `infra`, so merging the PR deploys and reverting it rolls back. **Why:** this is GitOps. Prod always matches Git, and CI never holds cluster credentials.
+- **Environments:** `dev` is your local kind cluster; `prod` is AKS. **Why only two:** the course asks for dev + prod, and a second AKS environment would double the cluster's memory and disks.
+- **Prod deploys itself.** Argo CD Image Updater watches GHCR and rolls every new `main` image out to AKS. No workflow touches the cluster or opens PRs, and CI never holds cluster credentials. So `main` must stay green: CI runs on every PR.
+- **Freeze before grading or a presentation:** a PR to `infra` pins the image digests and pauses Image Updater; a second PR lifts the freeze. Argo CD syncs the cluster from `infra`, so reverting a PR there rolls back.
 - **Submodule pointers** in this repo are bumped only when tagging a release or demo snapshot:
   ```sh
   git switch -c release/v0.1.0

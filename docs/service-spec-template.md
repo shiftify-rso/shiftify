@@ -38,7 +38,7 @@ What still works when each dependency (DB, Kafka, RabbitMQ, each service) is dow
 | Parameter | Purpose | Default | Source (yaml / env / ConfigMap / secret) | Live reload |
 |---|---|---|---|---|
 
-Secret names only, never values. Note the Helm values that differ between dev, staging and prod.
+Secret names only, never values. Note the Helm values that differ between dev and prod.
 
 ## Acceptance tests
 Which general SPEC §15 criteria this service covers, plus service-level tests.

@@ -84,7 +84,7 @@ How to ask:
 |---|---|
 | On a PR | build, unit tests + Testcontainers integration tests, contract checks (oasdiff, Apicurio compatibility; Pact where useful), static analysis (SonarQube Cloud / CodeQL) |
 | On `main` and `vX.Y.Z` tags | build image, Trivy scan, Syft SBOM, cosign sign, push to GHCR (tag = git SHA; plus the version on tags) |
-| Deploy | never from CI. Open a PR to `infra` bumping the image version, and Argo CD syncs it |
+| Deploy | never from CI. Argo CD Image Updater deploys new `main` images to prod; pins and freezes are PRs to `infra` |
 
 **Workflow rules:**
 - Pin every action to a full commit SHA, with the version in a comment.
@@ -98,6 +98,6 @@ This is a summary; [SPEC §12](docs/SPEC.md) is authoritative.
 - **Messaging:** Kafka for events (JSON Schema in Apicurio, transactional outbox + Debezium) and RabbitMQ for tasks.
 - **Sync:** REST by default; gRPC for `rules` validate.
 - **Data and identity:** PostgreSQL on CloudNativePG, one database per service, row-level security on `org_id`. `swap` is event-sourced. Keycloak for identity, Envoy Gateway at the edge.
-- **Infrastructure:** dev = kind + Tilt; staging + prod = namespaces on AKS. OpenTofu, Helm, Argo CD (+ Image Updater for staging), Sealed Secrets. The solver runs as an Azure Function.
+- **Infrastructure:** dev = kind + Tilt; prod = AKS (every `main` image deployed by Argo CD Image Updater). OpenTofu, Helm, Argo CD, Sealed Secrets. The solver runs as an Azure Function.
 - **Every service:** Actuator probes, Resilience4j on sync calls, layered config with ConfigMap reload, OTel.
 - **Conventions:** REST with `/v1`, problem+json errors and intent endpoints. Multitenant: `org_id` comes from the JWT, and every entity, event and task carries it.

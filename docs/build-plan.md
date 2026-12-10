@@ -12,8 +12,8 @@
 - **Edge:** Envoy Gateway with a JWT policy against Keycloak (R23, R24).
 - **AKS:**
   - an OpenTofu module for the cluster plus the Argo CD bootstrap (R8, R22)
-  - `staging` and `prod` namespaces; TLS on a public hostname (R7, R23)
-  - Argo CD Image Updater → staging (R6)
+  - the prod environment; TLS on a public hostname (R7, R23)
+  - Argo CD Image Updater → prod (R6)
   - create it only for demos and grading, destroy it after
 - **CI:** a skeleton workflow (build + test + image) that later gets copied into every repo (R6).
 - **Golden path** (decide: template repo or convention plugin). Every service gets these from day one:
@@ -33,7 +33,7 @@
 | `bff` | GraphQL `employees` query + `createEmployee` mutation, JWT-checked |
 | `web` | Keycloak login; list and create employees |
 
-**Done when:** an admin logs in on kind, creates an employee, and that employee can log in. Merging to `main` deploys the same commit to staging automatically.
+**Done when:** an admin logs in on kind, creates an employee, and that employee can log in. Merging to `main` deploys the same commit to AKS automatically.
 
 **What this proves:** gateway + JWT, DB per service, outbox/CDC, Kafka + Apicurio, GraphQL, GitOps auto-deploy. It's a good state for the **interim presentation (R21)**.
 

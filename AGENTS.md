@@ -8,13 +8,15 @@ shiftify/                     main repo (this one): docs and submodules
 ├── AGENTS.md, CLAUDE.md      agent rules (CLAUDE.md just imports this file)
 ├── docs/
 │   ├── SPEC.md               general spec: binding
+│   ├── requirements.md       course requirement → design mapping
+│   ├── build-plan.md
 │   ├── service-spec-template.md
 │   ├── microservices-guide.md   lecture best practices; the defaults behind the SPEC
 │   └── archive/              superseded docs; never use them as a source
 ├── scripts/setup.sh          workspace bootstrap
 ├── services/{staff,auth,notification,schedule,rules,availability,swap,autoscheduler}
 ├── bff/  web/  infra/        submodules
-└── prijava/, navodila.md     local-only course files; gitignored, never commit or publish
+└── prijava/, navodila.md, *.pdf   local-only course files; gitignored, never commit or publish
 ```
 - **Every submodule is a separate, self-documenting repo** under `github.com/shiftify-rso`. Each has:
   - `README.md`: what it does, how to run and test it, its config
@@ -25,6 +27,7 @@ shiftify/                     main repo (this one): docs and submodules
 
   Service-specific docs live in that service's repo. This repo only holds cross-service docs.
 - **Build order:** see [`docs/build-plan.md`](docs/build-plan.md).
+- **Course requirements:** [`docs/requirements.md`](docs/requirements.md) maps each graded requirement to the design. Don't drop or weaken a mapped item without asking.
 - **Git commands for a component run inside its folder.** The root repo only tracks submodule pointers, and those are bumped at release time only (README → Releases).
 
 ## Roles
@@ -93,6 +96,8 @@ How to ask:
 This is a summary; [SPEC §12](docs/SPEC.md) is authoritative.
 - **Backend:** Java 25, Spring Boot, Gradle Kotlin DSL. The BFF uses Spring for GraphQL. The web app is SvelteKit with shadcn-svelte and Tailwind.
 - **Messaging:** Kafka for events (JSON Schema in Apicurio, transactional outbox + Debezium) and RabbitMQ for tasks.
-- **Data and identity:** PostgreSQL on CloudNativePG, one database per service. Keycloak for identity, Envoy Gateway at the edge.
-- **Infrastructure:** AKS (one demo env) and kind + Tilt locally; OpenTofu, Helm and Argo CD; Sealed Secrets.
-- **Conventions:** REST with `/v1`, problem+json errors and intent endpoints. Every entity and event carries `org_id`.
+- **Sync:** REST by default; gRPC for `rules` validate.
+- **Data and identity:** PostgreSQL on CloudNativePG, one database per service, row-level security on `org_id`. `swap` is event-sourced. Keycloak for identity, Envoy Gateway at the edge.
+- **Infrastructure:** dev = kind + Tilt; staging + prod = namespaces on AKS. OpenTofu, Helm, Argo CD (+ Image Updater for staging), Sealed Secrets. The solver runs as an Azure Function.
+- **Every service:** Actuator probes, Resilience4j on sync calls, layered config with ConfigMap reload, OTel.
+- **Conventions:** REST with `/v1`, problem+json errors and intent endpoints. Multitenant: `org_id` comes from the JWT, and every entity, event and task carries it.

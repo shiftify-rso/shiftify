@@ -4,6 +4,7 @@ Shift scheduling for small organizations: rule-aware schedule editing, an auto-s
 
 - [General spec](docs/SPEC.md): what we build, plus every decided technology
 - [Microservices guide](docs/microservices-guide.md): the lecture best practices behind those decisions
+- [Course requirements](docs/requirements.md): how each graded requirement is covered
 - [Build plan](docs/build-plan.md): build order (walking skeleton first)
 - [Service spec template](docs/service-spec-template.md)
 - [AGENTS.md](AGENTS.md): rules for AI coding agents
@@ -73,7 +74,9 @@ Don't add `Co-Authored-By` or other trailers. The PR title becomes the squash co
 
 ### Releases and deploys
 - A **release** is a version tag `vX.Y.Z` on a component. CI builds images tagged with the git SHA (and the version on tags) and pushes them to GHCR.
-- A **deploy** is a PR to `infra` that bumps image versions. Argo CD syncs the cluster from `infra`, so merging the PR deploys, and reverting it rolls back. **Why:** this is GitOps. The cluster always matches Git, and CI never holds cluster credentials.
+- **Environments:** `dev` is your local kind cluster; `staging` and `prod` are namespaces on AKS.
+- **Staging deploys itself.** Argo CD Image Updater watches GHCR and rolls every new `main` image out to staging. No workflow touches the cluster or opens PRs.
+- **A prod deploy** is a PR to `infra` that bumps image versions to a release tag. Argo CD syncs the cluster from `infra`, so merging the PR deploys and reverting it rolls back. **Why:** this is GitOps. Prod always matches Git, and CI never holds cluster credentials.
 - **Submodule pointers** in this repo are bumped only when tagging a release or demo snapshot:
   ```sh
   git switch -c release/v0.1.0
@@ -89,7 +92,7 @@ Don't add `Co-Authored-By` or other trailers. The PR title becomes the squash co
 - **Also:** Dependabot. Actions pinned to commit SHAs with least-privilege `permissions`.
 
 ### Local environment (planned)
-A kind cluster plus Tilt, using the same Helm charts as AKS, set up from `infra`. The AKS demo cluster is created and destroyed with OpenTofu to save credit.
+A kind cluster plus Tilt, using the same Helm charts as AKS, set up from `infra`. The AKS cluster is created and destroyed with OpenTofu to save credit.
 
 ## License
 [Apache-2.0](LICENSE)

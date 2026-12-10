@@ -6,3 +6,7 @@ navodila.md
 .idea/
 .vscode/
 .DS_Store
+
+# Course PDFs kept local
+*.pdf
+*:Zone.Identifier

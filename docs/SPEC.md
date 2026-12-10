@@ -10,17 +10,22 @@ Shift scheduling for small organizations. RSO 2026/27, group 8 (Shifters).
   - may **not** contradict a decided item. To change a decided item, edit this spec first.
 - Services are built to be **reusable by other apps** (see the tiers in §10).
 - Design background and defaults: [microservices-guide.md](microservices-guide.md).
+- Course requirement → design mapping: [requirements.md](requirements.md).
 
 ---
 
 ## 1. Scope
-Shiftify serves small organizations: ≤50 employees, one location, a few departments. The domain is generic, and industry-specific behaviour comes only from configurable rules.
+Shiftify serves small organizations: per organization ≤50 employees, one location, a few departments. The domain is generic, and industry-specific behaviour comes only from configurable rules.
 
-**In scope:** departments, positions, skills and employees · schedule editing and publishing · views · availability and time off · coverage requests and swaps · auto-scheduler · notifications.
+**In scope:** departments, positions, skills and employees · schedule editing and publishing · views · availability and time off · coverage requests and swaps · auto-scheduler · notifications · public holidays.
 
-**Out of scope:** time & attendance · payroll · reports · calendar sync · external integrations · i18n.
+**Out of scope:** time & attendance · payroll · reports · calendar sync · external integrations other than public holidays · i18n.
 
-**Tenancy:** single tenant, **tenant-ready**. Every entity, event and JWT carries `org_id`, so adding tenants later needs no schema change.
+**Tenancy: multitenant, pooled.** One deployment serves several organizations (tenants). Every entity, event, task and JWT carries `org_id`. Isolation per level:
+- **Service:** `org_id` comes only from the JWT (or the incoming event/task), never from a request body. Every query, event and task is scoped by it.
+- **Database:** PostgreSQL row-level security on `org_id`. The service sets the tenant for each transaction, so a query can't see another org's rows even if the code forgets a filter.
+- **Kubernetes:** one namespace per tenant for tenant-scoped resources (config, secrets, ResourceQuota, NetworkPolicy) [O-tenant].
+- **Identity:** the tenant layout in Keycloak is [O-auth].
 
 **Roles**
 | Role | Can |
@@ -36,6 +41,7 @@ Fields are the required concepts. Types and storage are decided per service [O-d
 
 | Entity | Key fields | Owner |
 |---|---|---|
+| **Organization** | name, time_zone, country (for holidays) | `staff` |
 | **Department** | name, color | `staff` |
 | **Skill** | name | `staff` |
 | **Position** | department_id, name, required_skill_ids[] | `staff` |
@@ -47,15 +53,16 @@ Fields are the required concepts. Types and storage are decided per service [O-d
 | **Schedule** | department_ids[], period_start, period_end, status (`draft`/`published`), version, published_at | `schedule` |
 | **OverrideLog** | schedule_id, version, manager_id, violations[] | `schedule` |
 | **Rule** | type, scope (`global` or department_id), hard, weight, params | `rules` |
+| **PublicHoliday** | country, date, name (cached from the external API, §3) | `rules` |
 | **Availability** | employee_id, kind (`unavailable`/`prefer_not`/`prefer`), recurring (day_of_week + time range) or date range | `availability` |
 | **TimeOffRequest** | employee_id, start, end, reason, status (`pending`/`approved`/`rejected`) | `availability` |
-| **SwapRequest** | type (`coverage`/`swap`), requester assignment, counterpart assignment?, accepted_by?, status (§6) | `swap` |
+| **SwapRequest** | type (`coverage`/`swap`), requester assignment, counterpart assignment?, accepted_by?, status (§6); event-sourced | `swap` |
 | **SolverJob / Proposal** | input snapshot, status, proposals[] (§8) | `autoscheduler` |
 | **Notification** | recipient employee_id, type, payload, read | `notification` |
 | **SavedView** | owner_id, name, config (§7) | `bff` |
 
 **Time handling**
-- There is one org time zone.
+- Each organization has one time zone.
 - A shift may cross midnight.
 - Durations are computed from actual timestamps, so DST nights are correct.
 
@@ -78,10 +85,13 @@ Rules are data, not code. Each rule has a `type` with typed `params`:
 | `respect_unavailability` | — | No overlap with `unavailable` or approved time off (always hard) |
 | `respect_preferences` | — | Penalty for overlapping `prefer_not`, bonus for `prefer` (soft) |
 | `contract_hours_target` | `tolerance_hours` | Penalty per hour outside contract ± tolerance (soft) |
-| `fair_distribution` | `kind` (`night`/`weekend`) | Penalty for the max–min spread of night or weekend shifts (soft) |
+| `fair_distribution` | `kind` (`night`/`weekend`/`holiday`) | Penalty for the max–min spread of night, weekend or holiday shifts (soft) |
 
 - A **night shift** overlaps 22:00–06:00.
 - A **weekend shift** starts on Saturday or Sunday.
+- A **holiday shift** starts on a public holiday of the organization's country.
+
+**Public holidays.** `rules` fetches them from an **external holidays API** (authenticated with an API key) and caches them per country and year. The cached copy keeps working when the API is down, and holidays are marked in the views (§7). Provider and refresh: [O-holidays].
 
 **Validation.** `rules` offers a single validate operation:
 - **Input:** the caller sends the assignment set to evaluate, i.e. the period's assignments with the proposed change applied.
@@ -141,6 +151,13 @@ open ──(coworker accepts)──► accepted ──(manager approves)──�
 
 **Expiry.** When a request is created, `swap` schedules a **RabbitMQ delayed message** for the shift start. If the request is still `open` when the message arrives, it becomes `expired`.
 
+**Event sourcing + CQRS**
+- **Write side:** each request is stored as an append-only stream of its state-machine events. Current state comes from replaying the stream, and commands are checked against it.
+- **Read side:** separate projections, e.g. open requests per eligible employee and history per employee, updated from the stream.
+- **Replay:** every projection can be dropped and rebuilt by replaying all events (part of the demo).
+- **Kafka:** the published `swap.*` events come from the same stream, via the outbox.
+- **Store and projection mechanism:** [O-es].
+
 ---
 
 ## 7. Views
@@ -173,7 +190,7 @@ The manager picks a period and departments, and the auto-scheduler proposes who 
 - shifts with slots
 - employees
 - availability and approved time off
-- the effective rules
+- the effective rules and public holidays
 - locked assignments
 - `num_proposals` (default 3, max 5)
 
@@ -191,7 +208,8 @@ The manager picks a period and departments, and the auto-scheduler proposes who 
 
 **Running a job**
 - A job is created with `POST` → `202` plus a job resource. It goes `queued → running → done | failed`, with a 30s solve limit.
-- Jobs are tasks on a **RabbitMQ** queue that workers pull. `solver.job.completed` or `solver.job.failed` is emitted at the end.
+- Jobs are tasks on a **RabbitMQ** queue that `autoscheduler` workers pull. `solver.job.completed` or `solver.job.failed` is emitted at the end.
+- **Solving is serverless.** The worker assembles the full problem (the input above) and calls the **solver function**, an Azure Function with an HTTP trigger. The function is stateless: problem in, proposals out. Azure scales its instances with load. Locally the same function runs as a container in kind. Hosting plan, auth and repo location: [O-fn].
 - The manager compares proposals side by side, applies one to a draft through `schedule`, then edits it.
 
 ---
@@ -228,10 +246,10 @@ The manager picks a period and departments, and the auto-scheduler proposes who 
 | `auth` | generic | Keycloak + a thin adapter. It consumes `employee.*` / `department.*`, creates the Keycloak user (invite email) and maps the JWT claims `employee_id`, `role`, `department_ids` and `org_id` [O-auth] | Identity (Keycloak realm) |
 | `notification` | generic | Configurable event → in-app/email notifications | Notification |
 | `schedule` | sched. | Drafts, shifts, templates, assignments, locks, publishing, override log | Schedule, Shift, ShiftTemplate, Assignment, OverrideLog |
-| `rules` | sched. | Rule CRUD, effective-rule resolution, validate | Rule |
+| `rules` | sched. | Rule CRUD, effective-rule resolution, validate, public holidays | Rule, PublicHoliday |
 | `availability` | sched. | Availability, time-off requests and approval | Availability, TimeOffRequest |
-| `swap` | sched. | Coverage/swap requests, eligibility, state machine, expiry | SwapRequest |
-| `autoscheduler` | sched. | Async solver jobs and proposals (API + workers) | SolverJob, Proposal |
+| `swap` | sched. | Coverage/swap requests, eligibility, state machine, expiry (event-sourced) | SwapRequest (event stream + projections) |
+| `autoscheduler` | sched. | Async solver jobs and proposals (API + workers); solving runs in the solver function | SolverJob, Proposal |
 | `bff` | Shiftify | GraphQL API for `web`: composes services, subscriptions, saved views | SavedView |
 | `web` | Shiftify | SvelteKit SPA [O-ui] | — |
 
@@ -249,7 +267,9 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 **Sync** (the caller needs the result). The protocol is chosen per interaction [O-proto].
 | Caller → callee | Purpose |
 |---|---|
-| `schedule`, `swap`, `autoscheduler` → `rules` | validate |
+| `schedule`, `swap`, `autoscheduler` → `rules` | validate (**gRPC**, decided) |
+| `autoscheduler` workers → solver function | solve (HTTPS) |
+| `rules` → external holidays API | fetch holidays (HTTPS + API key) |
 | `swap` → `schedule` | read assignments; apply the approved change |
 | `autoscheduler` → `schedule` | read shifts and locked assignments |
 | `schedule` → `autoscheduler` | fetch the chosen proposal to apply to a draft |
@@ -263,6 +283,7 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 | `rules` | availability, approved time off | `availability` |
 | `autoscheduler` | employees, positions | `staff` |
 | `autoscheduler` | availability, approved time off | `availability` |
+| `autoscheduler` | public holidays | `rules` |
 
 **Events on Kafka** (facts, past tense). Payloads, topics and versioning are [O-events].
 | Event | Producer | Consumers |
@@ -293,27 +314,33 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 | Backend | Java 25 LTS, Spring Boot, Gradle (Kotlin DSL) |
 | BFF | Spring for GraphQL. Depth/complexity limits, auth on every resolver, introspection off on AKS |
 | Frontend | SvelteKit + TypeScript, shadcn-svelte + Tailwind |
-| Sync protocols | REST by default; gRPC where the data demands it; GraphQL only at the BFF [O-proto] |
+| Sync protocols | REST by default; **gRPC for `rules` validate**, elsewhere where the data demands it; GraphQL only at the BFF [O-proto] |
+| API docs | OpenAPI 3.1 per service, with example payloads and problem+json error responses for every operation; GraphQL schema; `.proto` files |
 | REST conventions | `/v1` in the path; RFC 9457 problem+json; intent endpoints (`POST /v1/schedules/{id}/publish`, body only when the action needs data); `Idempotency-Key` on creates; cursor pagination; ETag + If-Match. API DTOs only, never entities, stack traces or SQL errors. Endpoints [O-api] |
 | Events | Kafka (Strimzi, KRaft). Payloads as **JSON Schema** registered in **Apicurio Registry**, with compatibility enforced |
 | Publishing | Transactional outbox + **Debezium CDC** (Kafka Connect via Strimzi) |
 | Consuming | At least once + idempotent consumer (inbox), commit after processing |
 | Tasks | RabbitMQ (Cluster Operator + Messaging Topology Operator) |
-| Data | Database per service; no cross-service FKs. Default: PostgreSQL on **CloudNativePG**, with one database and user per service [O-db] |
+| Data | Database per service; no cross-service FKs. Default: PostgreSQL on **CloudNativePG**, with one database and user per service, and row-level security on `org_id` (§1) [O-db] |
+| Event sourcing | `swap` only (§6) [O-es] |
 | Identity | Keycloak (Keycloak Operator), OIDC/JWT |
-| Gateway | **Envoy Gateway** (Gateway API: HTTPRoute/GRPCRoute), JWT verified against Keycloak JWKS |
-| Cloud | Azure AKS, one demo environment. The cluster is destroyed between demos to save credit |
-| Local | kind + Tilt, using the same Helm charts as AKS |
-| IaC | **OpenTofu**, remote state in Azure Storage |
+| Gateway | **Envoy Gateway** (Gateway API: HTTPRoute/GRPCRoute): L7 routing, TLS termination (cert-manager + Let's Encrypt), JWT verified against Keycloak JWKS, rate limiting [O-edge] |
+| Serverless | Azure Functions (Java) for the solver function (§8) [O-fn] |
+| External API | A public holidays API, authenticated with an API key (§3) [O-holidays] |
+| Environments | **dev** = local kind + Tilt · **staging** and **prod** = two namespaces on one AKS cluster. Operators are shared; each environment gets its own DBs, Kafka topic prefix and Keycloak realm. The cluster must be publicly reachable while graded, and is destroyed otherwise to save credit |
+| IaC | **OpenTofu**, remote state in Azure Storage. Reusable modules; HCL kept Terraform-compatible (no OpenTofu-only features) |
 | Images | GHCR, tagged with the git SHA and deployed by digest |
-| Deploy | One Helm chart per service (in its repo); **Argo CD** GitOps from the `infra` repo; stateful infrastructure via operators |
+| Deploy | One Helm chart per service (in its repo) with `values-dev`, `values-staging` and `values-prod`. **Argo CD** GitOps from the `infra` repo, with stateful infrastructure via operators. **Argo CD Image Updater** deploys every new `main` image to staging automatically, with no Git write-back and no cluster credentials in CI. A `vX.Y.Z` tag reaches prod through a PR to `infra` |
 | Secrets | Sealed Secrets in the `infra` repo; never plain secrets in Git |
 | Security | NetworkPolicy deny-all + explicit allows; per-service Kafka (KafkaUser ACLs), RabbitMQ and DB users; non-root, hardened pods |
-| Scaling | KEDA on RabbitMQ queue depth for solver workers (scale to 0); HPA on CPU for `bff` and APIs |
-| Observability | OpenTelemetry (traces across Kafka/RabbitMQ), Prometheus, Grafana, Loki [O-observe] |
+| Health | Spring Boot Actuator liveness and readiness groups (readiness includes the DB and brokers) → K8s liveness, readiness and startup probes |
+| Resilience | Resilience4j on every sync call: timeout, retry with backoff (idempotent calls only), circuit breaker, bulkhead. Each service spec states its degraded behaviour ("Failure behaviour") |
+| Configuration | Sources in order of precedence: `application.yaml` defaults < env vars < ConfigMap (from Helm values) < Sealed Secrets. Spring Cloud Kubernetes reloads ConfigMap changes in running pods (log levels, feature flags, solver time limit). Every parameter is listed in the service README with its purpose and default |
+| Scaling | KEDA on RabbitMQ queue depth for `autoscheduler` workers (scale to 0); HPA on CPU for `bff` and APIs; the solver function is scaled by Azure |
+| Observability | OpenTelemetry (traces across Kafka/RabbitMQ), Prometheus, Grafana, Loki; Grafana alert rules on log patterns and metrics [O-observe] |
 | Email | Mailpit |
 | CI (per repo, GitHub Actions) | Tests + Testcontainers · contract checks (oasdiff, Apicurio compatibility, Pact where useful) · static analysis (SonarQube Cloud / CodeQL) · Trivy + Syft SBOM + cosign · Dependabot · actions pinned to SHAs · OIDC, least-privilege `permissions` |
-| E2E | Playwright runs the demo scenario (§15) on kind; k6 load test shows KEDA/HPA scaling |
+| E2E | Playwright runs the demo scenario (§15) on kind; a k6 load test shows scaling, and a tuning change measured before and after |
 
 ---
 
@@ -328,8 +355,9 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
 
   These docs are updated in the same PR as the code they describe. The `shiftify` repo only holds cross-service docs.
 - **`infra`**:
-  - OpenTofu
-  - Argo CD applications
+  - OpenTofu (AKS, the solver function's Azure resources, state storage)
+  - Argo CD applications and Image Updater config
+  - per-environment and per-tenant namespaces
   - operator resources (Kafka topics and users, RabbitMQ queues, CNPG databases, Keycloak realm, Apicurio)
   - Sealed Secrets
   - the Tilt setup
@@ -357,10 +385,15 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
 | O-events | Payload fields, topic naming, partitions, retention, version suffix | key = aggregate ID; fat, versioned events | producer's spec (AsyncAPI + Apicurio) |
 | O-tasks | Queue topology, delay mechanism, retries/DLQ | — | `autoscheduler`, `swap` specs |
 | O-solver | Timefold domain model, constraint weights, diversity strategy | — | `autoscheduler` spec |
-| O-auth | Adapter scope, Keycloak realm/client layout, invite flow | — | `auth` spec |
+| O-auth | Adapter scope, Keycloak realm/client layout, tenants in Keycloak (organizations vs realm per org), invite flow | — | `auth` spec |
 | O-mail | Email sending path inside `notification` (e.g. internal task queue) | — | `notification` spec |
 | O-ui | Calendar/timeline library, page structure | — | `web` spec |
-| O-observe | Dashboards, SLOs, alerts | RED metrics + p99 | `infra` |
+| O-observe | Dashboards, SLOs, alerts (incl. log-pattern alerts), the tuning experiment for the k6 test | RED metrics + p99 | `infra` |
+| O-tenant | Kubernetes-level tenant layout, tenant onboarding, demo tenants | a namespace per tenant with its config, secrets, ResourceQuota and NetworkPolicy; two demo orgs | `infra` spec |
+| O-es | Event store and projection mechanism for `swap` | events table + projection tables in `swap`'s Postgres; no framework | `swap` spec |
+| O-fn | Solver function hosting plan, auth from `autoscheduler`, repo location, monitoring | Flex Consumption; function key in a Sealed Secret; a Gradle module in the `autoscheduler` repo; Application Insights | `autoscheduler` spec |
+| O-holidays | Holidays provider, caching and refresh | Calendarific; cache per country and year in `rules` | `rules` spec |
+| O-edge | Public hostname, TLS issuer, rate limits | Azure public IP DNS label + Let's Encrypt; per-client rate limit on `/api` and `/graphql` | `infra` spec |
 
 ---
 
@@ -395,12 +428,21 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
 - Changing a department-scoped rule (e.g. min seniors 1 → 2) changes only that department's result.
 - An infeasible week lists every unfilled slot with a reason.
 
+**Platform** (see [requirements.md](requirements.md))
+- **Tenancy:** two orgs are used side by side. Neither sees the other's data in the UI, the API or a direct DB query under its tenant.
+- **Holidays:** a public holiday is marked in the views and counts as a holiday shift.
+- **Event sourcing:** dropping `swap`'s read models and replaying the events rebuilds them identically.
+- **Fault tolerance:** with `rules` down, drafts can still be viewed and edited. Validation shows as unavailable, publishing waits, and both resume when `rules` returns.
+- **Configuration:** changing a ConfigMap value (log level, feature flag) takes effect without a restart.
+- **CI/CD:** merging to `main` updates staging with no manual step.
+
 **Demo scenario**
 1. Seed 15 employees across 3 departments (mixed seniority).
 2. Employees submit availability, and one time-off request is approved.
 3. Generate 3 proposals for a week, pick one, tweak it, and publish.
 4. A senior requests coverage. Only eligible coworkers are offered the shift; one accepts and the manager approves.
 5. A junior tries to take a senior-required shift alone. The swap is blocked by the rule.
+6. A second org logs in and sees only its own data.
 
 **Use cases (prijava) → sections**
 | PU | Use case | § |

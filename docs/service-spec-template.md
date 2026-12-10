@@ -32,10 +32,13 @@ Queues produced or consumed, retries, DLQ. Omit if none.
 |---|---|---|---|
 
 ## Failure behaviour
-What still works when each dependency (DB, Kafka, RabbitMQ, each service) is down; timeouts and fallbacks.
+What still works when each dependency (DB, Kafka, RabbitMQ, each service) is down; timeouts, retries, circuit breakers and fallbacks; what readiness checks.
 
 ## Config & secrets
-Env vars, secret names (no values), and the Helm values that differ per environment.
+| Parameter | Purpose | Default | Source (yaml / env / ConfigMap / secret) | Live reload |
+|---|---|---|---|---|
+
+Secret names only, never values. Note the Helm values that differ between dev, staging and prod.
 
 ## Acceptance tests
 Which general SPEC §15 criteria this service covers, plus service-level tests.

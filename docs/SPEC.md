@@ -327,10 +327,10 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 | Gateway | **Envoy Gateway** (Gateway API: HTTPRoute/GRPCRoute): L7 routing, TLS termination (cert-manager + Let's Encrypt), JWT verified against Keycloak JWKS, rate limiting [O-edge] |
 | Serverless | Azure Functions (Java) for the solver function (§8) [O-fn] |
 | External API | A public holidays API, authenticated with an API key (§3) [O-holidays] |
-| Environments | **dev** = local kind + Tilt · **staging** and **prod** = two namespaces on one AKS cluster. Operators are shared; each environment gets its own DBs, Kafka topic prefix and Keycloak realm. The cluster must be publicly reachable while graded, and is destroyed otherwise to save credit |
+| Environments | **dev** = local kind + Tilt · **prod** = AKS. Both get the same platform layout (namespaces, operators, one DB per service, Keycloak realm). The AKS cluster must be publicly reachable while graded, and is destroyed otherwise to save credit |
 | IaC | **OpenTofu**, remote state in Azure Storage. Reusable modules; HCL kept Terraform-compatible (no OpenTofu-only features) |
 | Images | GHCR, tagged with the git SHA and deployed by digest |
-| Deploy | One Helm chart per service (in its repo) with `values-dev`, `values-staging` and `values-prod`. **Argo CD** GitOps from the `infra` repo, with stateful infrastructure via operators. **Argo CD Image Updater** deploys every new `main` image to staging automatically, with no Git write-back and no cluster credentials in CI. A `vX.Y.Z` tag reaches prod through a PR to `infra` |
+| Deploy | One Helm chart per service (in its repo) with `values-dev` and `values-prod`. **Argo CD** GitOps from the `infra` repo, with stateful infrastructure via operators. **Argo CD Image Updater** deploys every new `main` image to prod automatically, with no Git write-back and no cluster credentials in CI. **Freeze** before grading or a presentation: a PR to `infra` pins image digests and pauses Image Updater; another PR lifts it. `vX.Y.Z` tags mark releases and snapshots |
 | Secrets | Sealed Secrets in the `infra` repo; never plain secrets in Git |
 | Security | NetworkPolicy deny-all + explicit allows; per-service Kafka (KafkaUser ACLs), RabbitMQ and DB users; non-root, hardened pods |
 | Health | Spring Boot Actuator liveness and readiness groups (readiness includes the DB and brokers) → K8s liveness, readiness and startup probes |
@@ -434,7 +434,7 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
 - **Event sourcing:** dropping `swap`'s read models and replaying the events rebuilds them identically.
 - **Fault tolerance:** with `rules` down, drafts can still be viewed and edited. Validation shows as unavailable, publishing waits, and both resume when `rules` returns.
 - **Configuration:** changing a ConfigMap value (log level, feature flag) takes effect without a restart.
-- **CI/CD:** merging to `main` updates staging with no manual step.
+- **CI/CD:** merging to `main` updates prod with no manual step.
 
 **Demo scenario**
 1. Seed 15 employees across 3 departments (mixed seniority).

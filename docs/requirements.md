@@ -18,8 +18,8 @@ How Shiftify covers each requirement of *Project instructions and grading criter
 | 3 | DB per service **(M)** | 3 | CloudNativePG, one DB + user per service. No cross-service access; other data comes via APIs or event-built replicas | §12 | a service's user can't open another service's DB |
 | 4 | Documentation **(M)** | 3 | `docs/` here, plus README/SPEC/contracts in every repo | §13 | — |
 | 5 | API documentation | 4 | OpenAPI 3.1 per service with example payloads and problem+json errors for every operation; GraphQL schema; `.proto` | §12, each repo's `contracts/` | rendered OpenAPI |
-| 6 | CI/CD | 6 | GitHub Actions build + test on every PR; on `main`, the image goes to GHCR and **Argo CD Image Updater** deploys it to `staging`. Tags are promoted to `prod` by a PR to `infra` | §12 | merge a PR → new pod in staging |
-| 7 | Helm | 5 | A chart per service with `values-dev.yaml` (kind), `values-staging.yaml` and `values-prod.yaml` (AKS); Argo CD applies them | §12 | values diff, rollout history |
+| 6 | CI/CD | 6 | GitHub Actions build + test on every PR; on `main`, the image goes to GHCR and **Argo CD Image Updater** deploys it to prod. Before grading, a freeze PR pins digests | §12 | merge a PR → new pod on AKS |
+| 7 | Helm | 5 | A chart per service with `values-dev.yaml` (kind) and `values-prod.yaml` (AKS); Tilt applies dev, Argo CD applies prod | §12 | values diff, rollout history |
 | 8 | Cloud **(M)** | 6 | AKS, public through Envoy Gateway with TLS on a public hostname; up during grading | §12 | public URL |
 | 9 | External API | 4 | **Public holidays API** (API key in a Sealed Secret), used by `rules`: holiday shifts, plus holidays marked on the grid | §3 | holiday on the grid, `fair_distribution` holiday |
 | 10 | Multitenancy | 6 | Pooled. Service: `org_id` from the JWT enforced everywhere. DB: Postgres row-level security. K8s: a namespace per tenant [O-tenant] | §1 | two orgs side by side |

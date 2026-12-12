@@ -14,7 +14,7 @@
   - an OpenTofu module for the cluster plus the Argo CD bootstrap (R8, R22)
   - the prod environment; TLS on a public hostname (R7, R23)
   - Argo CD Image Updater → prod (R6)
-  - create it only for demos and grading, destroy it after
+  - run it only for demos, grading and testing; stop it in between
 - **CI:** a skeleton workflow (build + test + image) that later gets copied into every repo (R6).
 - **Golden path** (decide: template repo or convention plugin). Every service gets these from day one:
   - clean-architecture package layout (R2)

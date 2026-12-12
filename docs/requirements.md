@@ -15,7 +15,7 @@ How Shiftify covers each requirement of *Project instructions and grading criter
 |---|---|---|---|---|---|
 | 1 | Repository **(M)** | 2 | GitHub org; README with setup; trunk-based branching (`main` + short-lived branches, PR-only, squash) | README | repos, rulesets |
 | 2 | Microservices + K8s **(M)** | 5 | 8 services + BFF + web, one repo each. Helm renders Deployments/Services. `setup.sh`. One standard service layout (clean architecture) from the golden path | §10–11, build plan Phase 0 | `kubectl get deploy,svc,pod` |
-| 3 | DB per service **(M)** | 3 | CloudNativePG, one DB + user per service. No cross-service access; other data comes via APIs or event-built replicas | §12 | a service's user can't open another service's DB |
+| 3 | DB per service **(M)** | 3 | CloudNativePG, one DB + user per service on a shared server; only that service's users can connect. No cross-service access; other data comes via APIs or event-built replicas | §12 | a service's user can't open another service's DB |
 | 4 | Documentation **(M)** | 3 | `docs/` here, plus README/SPEC/contracts in every repo | §13 | — |
 | 5 | API documentation | 4 | OpenAPI 3.1 per service with example payloads and problem+json errors for every operation; GraphQL schema; `.proto` | §12, each repo's `contracts/` | rendered OpenAPI |
 | 6 | CI/CD | 6 | GitHub Actions build + test on every PR; on `main`, the image goes to GHCR and **Argo CD Image Updater** deploys it to prod. Before grading, a freeze PR pins digests | §12 | merge a PR → new pod on AKS |

@@ -285,7 +285,7 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 | `autoscheduler` | availability, approved time off | `availability` |
 | `autoscheduler` | public holidays | `rules` |
 
-**Events on Kafka** (facts, past tense). Payloads, topics and versioning are [O-events].
+**Events on Kafka** (facts, past tense). Topic names follow §12; payloads, partitions and retention are [O-events].
 | Event | Producer | Consumers |
 |---|---|---|
 | `employee.created\|updated\|deleted` | `staff` | `auth`, replica holders |
@@ -317,21 +317,21 @@ This section fixes who talks to whom, about what, and whether the call is sync o
 | Sync protocols | REST by default; **gRPC for `rules` validate**, elsewhere where the data demands it; GraphQL only at the BFF [O-proto] |
 | API docs | OpenAPI 3.1 per service, with example payloads and problem+json error responses for every operation; GraphQL schema; `.proto` files |
 | REST conventions | `/v1` in the path; RFC 9457 problem+json; intent endpoints (`POST /v1/schedules/{id}/publish`, body only when the action needs data); `Idempotency-Key` on creates; cursor pagination; ETag + If-Match. API DTOs only, never entities, stack traces or SQL errors. Endpoints [O-api] |
-| Events | Kafka (Strimzi, KRaft). Payloads as **JSON Schema** registered in **Apicurio Registry**, with compatibility enforced |
+| Events | Kafka (Strimzi, KRaft). Each service declares its topics in its own chart, named `<service>.<entity>.v1`. Payloads as **JSON Schema** registered in **Apicurio Registry**, with compatibility enforced |
 | Publishing | Transactional outbox + **Debezium CDC** (Kafka Connect via Strimzi) |
 | Consuming | At least once + idempotent consumer (inbox), commit after processing |
 | Tasks | RabbitMQ (Cluster Operator + Messaging Topology Operator) |
-| Data | Database per service; no cross-service FKs. Default: PostgreSQL on **CloudNativePG**, with one database and user per service, and row-level security on `org_id` (§1) [O-db] |
+| Data | Database per service; no cross-service FKs. Default: PostgreSQL on **CloudNativePG**, with one database and user per service on a shared server (`services-db`), and row-level security on `org_id` (§1). Keycloak and Apicurio share a second server. Each service declares its database and users in its own chart [O-db] |
 | Event sourcing | `swap` only (§6) [O-es] |
 | Identity | Keycloak (Keycloak Operator), OIDC/JWT |
 | Gateway | **Envoy Gateway** (Gateway API: HTTPRoute/GRPCRoute): L7 routing, TLS termination (cert-manager + Let's Encrypt), JWT verified against Keycloak JWKS, rate limiting [O-edge] |
 | Serverless | Azure Functions (Java) for the solver function (§8) [O-fn] |
 | External API | A public holidays API, authenticated with an API key (§3) [O-holidays] |
-| Environments | **dev** = local kind + Tilt · **prod** = AKS. Both get the same platform layout (namespaces, operators, one DB per service, Keycloak realm). The AKS cluster must be publicly reachable while graded, and is destroyed otherwise to save credit |
+| Environments | **dev** = local kind + Tilt · **prod** = AKS. Both get the same platform layout (namespaces, operators, one DB per service, Keycloak realm). The AKS cluster must be publicly reachable while graded. Otherwise it is stopped to save credit, and destroyed for long breaks or a switch of Azure account |
 | IaC | **OpenTofu**, remote state in Azure Storage. Reusable modules; HCL kept Terraform-compatible (no OpenTofu-only features) |
 | Images | GHCR, tagged with the git SHA and deployed by digest |
 | Deploy | One Helm chart per service (in its repo) with `values-dev` and `values-prod`. **Argo CD** GitOps from the `infra` repo, with stateful infrastructure via operators. **Argo CD Image Updater** deploys every new `main` image to prod automatically, with no Git write-back and no cluster credentials in CI. **Freeze** before grading or a presentation: a PR to `infra` pins image digests and pauses Image Updater; another PR lifts it. `vX.Y.Z` tags mark releases and snapshots |
-| Secrets | Sealed Secrets in the `infra` repo; never plain secrets in Git |
+| Secrets | Never plain secrets in Git. Database passwords are generated in the cluster and never stored in Git. Secrets that come from outside (e.g. API keys) are Sealed Secrets in the `infra` repo |
 | Security | NetworkPolicy deny-all + explicit allows; per-service Kafka (KafkaUser ACLs), RabbitMQ and DB users; non-root, hardened pods |
 | Health | Spring Boot Actuator liveness and readiness groups (readiness includes the DB and brokers) → K8s liveness, readiness and startup probes |
 | Resilience | Resilience4j on every sync call: timeout, retry with backoff (idempotent calls only), circuit breaker, bulkhead. Each service spec states its degraded behaviour ("Failure behaviour") |
@@ -358,7 +358,7 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
   - OpenTofu (AKS, the solver function's Azure resources, state storage)
   - Argo CD applications and Image Updater config
   - per-environment and per-tenant namespaces
-  - operator resources (Kafka topics and users, RabbitMQ queues, CNPG databases, Keycloak realm, Apicurio)
+  - operator resources (Kafka and its users, RabbitMQ queues, the shared PostgreSQL servers, Keycloak realm, Apicurio). Databases and topics are declared in each service's chart
   - Sealed Secrets
   - the Tilt setup
   - E2E and load tests
@@ -382,7 +382,7 @@ GitHub org [`shiftify-rso`](https://github.com/shiftify-rso), all repos public, 
 | O-reads | Sync call vs event-built replica for each data dependency (§11) | — | consumer's spec |
 | O-proto | REST or gRPC for each sync interaction | REST | callee's spec |
 | O-api | Endpoints and resources | REST conventions (§12) | each service spec (OpenAPI) |
-| O-events | Payload fields, topic naming, partitions, retention, version suffix | key = aggregate ID; fat, versioned events | producer's spec (AsyncAPI + Apicurio) |
+| O-events | Payload fields, partitions, retention | key = aggregate ID; fat, versioned events | producer's spec (AsyncAPI + Apicurio) |
 | O-tasks | Queue topology, delay mechanism, retries/DLQ | — | `autoscheduler`, `swap` specs |
 | O-solver | Timefold domain model, constraint weights, diversity strategy | — | `autoscheduler` spec |
 | O-auth | Adapter scope, Keycloak realm/client layout, tenants in Keycloak (organizations vs realm per org), invite flow | — | `auth` spec |

@@ -73,7 +73,7 @@ How to ask:
 - **`main` is protected in all 12 repos:** every change goes through a PR, squash merge only, linear history, and no force-push or deletion. Never try to bypass this.
 - **Commit messages and PR titles:** short, lowercase, imperative, no articles or filler, e.g. `add employee crud endpoints`. **No `Co-Authored-By` or any other trailer.** The PR title becomes the squash commit, so write it in the same style; the PR body can be short or empty.
 - **Pulls rebase** (`pull.rebase=true`). Never create merge commits by hand.
-- **Never commit** secrets, `.env` files, `prijava/` or `navodila.md`. Secrets go into Sealed Secrets in `infra`.
+- **Never commit** secrets, `.env` files, `prijava/` or `navodila.md`. Secrets from outside (e.g. API keys) go into Sealed Secrets in `infra`; database passwords are generated in the cluster.
 
 ## CI
 **Current state:** there are no CI workflows yet. The rulesets require PRs, and CI checks become required as each repo gets CI. Adding a check to a repo's ruleset is outward-facing, so ask first.
@@ -97,7 +97,7 @@ This is a summary; [SPEC §12](docs/SPEC.md) is authoritative.
 - **Backend:** Java 25, Spring Boot, Gradle Kotlin DSL. The BFF uses Spring for GraphQL. The web app is SvelteKit with shadcn-svelte and Tailwind.
 - **Messaging:** Kafka for events (JSON Schema in Apicurio, transactional outbox + Debezium) and RabbitMQ for tasks.
 - **Sync:** REST by default; gRPC for `rules` validate.
-- **Data and identity:** PostgreSQL on CloudNativePG, one database per service, row-level security on `org_id`. `swap` is event-sourced. Keycloak for identity, Envoy Gateway at the edge.
+- **Data and identity:** PostgreSQL on CloudNativePG, one database per service on a shared server, row-level security on `org_id`. `swap` is event-sourced. Keycloak for identity, Envoy Gateway at the edge.
 - **Infrastructure:** dev = kind + Tilt; prod = AKS (every `main` image deployed by Argo CD Image Updater). OpenTofu, Helm, Argo CD, Sealed Secrets. The solver runs as an Azure Function.
 - **Every service:** Actuator probes, Resilience4j on sync calls, layered config with ConfigMap reload, OTel.
 - **Conventions:** REST with `/v1`, problem+json errors and intent endpoints. Multitenant: `org_id` comes from the JWT, and every entity, event and task carries it.

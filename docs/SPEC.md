@@ -96,6 +96,7 @@ Rules are data, not code. Each rule has a `type` with typed `params`:
 **Validation.** `rules` offers a single validate operation:
 - **Input:** the caller sends the assignment set to evaluate, i.e. the period's assignments with the proposed change applied.
 - **Rules' own inputs:** `rules` gets employee attributes and absences itself (§11).
+- **Availability:** `rules` must include recurring availability from `availability`; `unavailable` is hard and `prefer_not`/`prefer` are soft (§5). A validation result that omits an unavailable dependency is not valid.
 - **Output:** a list of violations:
 
 ```

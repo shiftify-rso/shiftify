@@ -76,7 +76,7 @@ How to ask:
 - **Never commit** secrets, `.env` files, `prijava/` or `navodila.md`. Secrets from outside (e.g. API keys) go into Sealed Secrets in `infra`; database passwords are generated in the cluster.
 
 ## CI
-**Current state:** `staff`, `auth`, `availability`, `bff` and `web` have `.github/workflows/ci.yml` and `.github/dependabot.yml`; copy them into a new service and change the image name. On PRs: build and tests. On `main` and `vX.Y.Z` tags: the image is built, scanned by Trivy (fixable critical findings stop it before the push), pushed to GHCR, given an SPDX SBOM (Syft) and signed with cosign. Static analysis and contract checks come later. The rulesets require PRs; making a CI check required is outward-facing, so ask first.
+**Current state:** `staff`, `auth`, `availability`, `schedule`, `rules`, `bff` and `web` have `.github/workflows/ci.yml` and `.github/dependabot.yml`; copy them into a new service and change the image name. On PRs: build and tests. On `main` and `vX.Y.Z` tags: the image is built, scanned by Trivy (fixable critical findings stop it before the push), pushed to GHCR, given an SPDX SBOM (Syft) and signed with cosign. Static analysis and contract checks come later. The rulesets require PRs; making a CI check required is outward-facing, so ask first.
 
 **Target per repo** (SPEC §12):
 
